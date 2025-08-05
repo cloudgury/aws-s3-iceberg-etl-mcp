@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "awslabs.s3-tables-mcp-server": {
+      "command": "uvx",
+      "args": ["awslabs.s3-tables-mcp-server@latest"],
+      "env": {
+        "AWS_PROFILE": "aws-profile",
+        "AWS_REGION": "us-east-1"
+      },
+      "disabled": false,
+      "autoApprove": ["list_table_buckets", "list_tables", "query_database"]
+    }
+  }
+}

@@ -1,0 +1,118 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "Complete S3 Tables infrastructure with integrated Glue Data Catalog and registration"
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: "s3-tables-etl-poc"
+    Description: "Name of the project for resource naming"
+
+  BucketName:
+    Type: String
+    Description: "S3 bucket name for data storage"
+
+  Environment:
+    Type: String
+    Default: "dev"
+    AllowedValues: ["dev", "staging", "prod"]
+    Description: "Environment name"
+
+Resources:
+  # S3 Tables Bucket for Iceberg data
+  S3TablesBucket:
+    Type: AWS::S3Tables::TableBucket
+    Properties:
+      TableBucketName: !Sub "${ProjectName}-iceberg-${Environment}-${AWS::AccountId}"
+
+  # Glue Data Catalog Database for Athena integration
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Sub "etldb_${Environment}"
+        Description: !Sub "Database for ${ProjectName} ETL data - ${Environment} environment"
+        Parameters:
+          classification: "iceberg"
+          iceberg.catalog: "glue"
+
+  # IAM Role for Glue Job with comprehensive permissions
+  GlueExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-glue-execution-role-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole
+        - arn:aws:iam::aws:policy/AmazonS3TablesFullAccess
+        - arn:aws:iam::aws:policy/CloudWatchFullAccess
+      Policies:
+        - PolicyName: !Sub "S3TablesAndJarAccess-${Environment}"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3tables:*
+                Resource:
+                  - !Sub "arn:aws:s3tables:${AWS::Region}:${AWS::AccountId}:bucket/${S3TablesBucket}"
+                  - !Sub "arn:aws:s3tables:${AWS::Region}:${AWS::AccountId}:bucket/${S3TablesBucket}/*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub "arn:aws:s3:::dbt-iceberg-artifacts-${AWS::AccountId}"
+                  - !Sub "arn:aws:s3:::dbt-iceberg-artifacts-${AWS::AccountId}/*"
+                  - !Sub "arn:aws:s3:::${BucketName}"
+                  - !Sub "arn:aws:s3:::${BucketName}/*"
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/glue/*"
+              - Effect: Allow
+                Action:
+                  - glue:*
+                Resource:
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:database/*"
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:table/*/*"
+              - Effect: Allow
+                Action:
+                  - sts:GetCallerIdentity
+                Resource: "*"
+Outputs:
+  S3TablesBucketArn:
+    Description: "ARN of the S3 Tables bucket"
+    Value: !Sub "arn:aws:s3tables:${AWS::Region}:${AWS::AccountId}:bucket/${S3TablesBucket}"
+    Export:
+      Name: !Sub "${ProjectName}-${Environment}-S3TablesBucketArn"
+
+  S3TablesBucketName:
+    Description: "Name of the S3 Tables bucket"
+    Value: !Ref S3TablesBucket
+    Export:
+      Name: !Sub "${ProjectName}-${Environment}-S3TablesBucketName"
+
+  GlueExecutionRoleArn:
+    Description: "ARN of the Glue execution role"
+    Value: !GetAtt GlueExecutionRole.Arn
+    Export:
+      Name: !Sub "${ProjectName}-${Environment}-GlueExecutionRoleArn"
+
+  GlueDatabaseName:
+    Description: "Name of the Glue Data Catalog database"
+    Value: !Ref GlueDatabase
+    Export:
+      Name: !Sub "${ProjectName}-${Environment}-GlueDatabaseName"
